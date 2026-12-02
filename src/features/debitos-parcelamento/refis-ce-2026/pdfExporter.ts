@@ -10,6 +10,8 @@ import { jsPDF } from 'jspdf';
 import {
   REFIS_CE_2026_META,
   REFIS_TIER_DEFINITIONS,
+  getTierTotalParcelas,
+  getTierRemainingParcelas,
 } from './constants';
 import { RefisCe2026State } from './types';
 
@@ -145,6 +147,8 @@ export function renderRefisCe2026SimulationBlock({
   const qRowH = 8.0;
   REFIS_TIER_DEFINITIONS.forEach((def, idx) => {
     const tier = refis.tiers[def.id];
+    const totalParcelas = getTierTotalParcelas(tier, def);
+    const remainingParcelas = getTierRemainingParcelas(tier, def);
 
     if (idx % 2 === 1) {
       doc.setFillColor(slateBg.r, slateBg.g, slateBg.b);
@@ -165,14 +169,14 @@ export function renderRefisCe2026SimulationBlock({
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.2);
     doc.setTextColor(navy.r, navy.g, navy.b);
-    doc.text(def.label, qx1 + q1 / 2, textY, { align: 'center' });
+    doc.text(`${totalParcelas}X`, qx1 + q1 / 2, textY, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(textDark.r, textDark.g, textDark.b);
     doc.text(formatBRL(tier?.entrada || 0), qx2 + q2 - 2.8, textY, { align: 'right' });
 
     doc.text(
-      `${def.parcelasRestantesCount}x de ${formatBRL(tier?.parcelaRestante || 0)}`,
+      `${remainingParcelas}x de ${formatBRL(tier?.parcelaRestante || 0)}`,
       qx3 + q3 - 2.8,
       textY,
       { align: 'right' }

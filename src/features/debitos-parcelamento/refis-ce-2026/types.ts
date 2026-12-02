@@ -12,6 +12,7 @@ export type RefisTipoDebito = 'IMPOSTO_E_MULTA' | 'APENAS_MULTA';
 
 export interface RefisTierValues {
   id: RefisTierId;
+  totalParcelas?: number;
   entrada: number;
   parcelaRestante: number;
   totalPagar: number;

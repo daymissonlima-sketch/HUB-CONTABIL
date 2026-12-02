@@ -62,11 +62,27 @@ export function getTierDiscountPercent(tier: RefisTierDefinition, tipoDebito: Re
   return tipoDebito === 'APENAS_MULTA' ? tier.descontoApenasMulta : tier.descontoImpostoMulta;
 }
 
+export function getTierTotalParcelas(
+  tier: { totalParcelas?: number } | undefined,
+  def: RefisTierDefinition
+): number {
+  const val = Number(tier?.totalParcelas);
+  return Number.isFinite(val) && val >= 1 ? Math.floor(val) : def.totalParcelas;
+}
+
+export function getTierRemainingParcelas(
+  tier: { totalParcelas?: number } | undefined,
+  def: RefisTierDefinition
+): number {
+  return Math.max(0, getTierTotalParcelas(tier, def) - 1);
+}
+
 export function createInitialRefisCe2026State(): RefisCe2026State {
-  const tiers = {} as Record<RefisTierId, { id: RefisTierId; entrada: number; parcelaRestante: number; totalPagar: number; isTotalManual: boolean }>;
+  const tiers = {} as Record<RefisTierId, { id: RefisTierId; totalParcelas: number; entrada: number; parcelaRestante: number; totalPagar: number; isTotalManual: boolean }>;
   for (const def of REFIS_TIER_DEFINITIONS) {
     tiers[def.id] = {
       id: def.id,
+      totalParcelas: def.totalParcelas,
       entrada: 0,
       parcelaRestante: 0,
       totalPagar: 0,
@@ -95,8 +111,13 @@ export function loadStoredRefisCe2026State(): RefisCe2026State {
       for (const def of REFIS_TIER_DEFINITIONS) {
         const storedTier = parsed.tiers[def.id];
         if (storedTier && typeof storedTier === 'object') {
+          const parsedParcelas = Number(storedTier.totalParcelas);
           mergedTiers[def.id] = {
             id: def.id,
+            totalParcelas:
+              Number.isFinite(parsedParcelas) && parsedParcelas >= 1
+                ? Math.floor(parsedParcelas)
+                : def.totalParcelas,
             entrada: Number(storedTier.entrada) || 0,
             parcelaRestante: Number(storedTier.parcelaRestante) || 0,
             totalPagar: Number(storedTier.totalPagar) || 0,

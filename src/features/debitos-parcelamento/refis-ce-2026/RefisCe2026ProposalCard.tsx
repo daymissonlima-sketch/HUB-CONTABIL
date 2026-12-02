@@ -10,6 +10,8 @@ import { Calculator, Edit2, Trash2 } from 'lucide-react';
 import {
   REFIS_CE_2026_META,
   REFIS_TIER_DEFINITIONS,
+  getTierTotalParcelas,
+  getTierRemainingParcelas,
 } from './constants';
 import { RefisCe2026State } from './types';
 
@@ -87,16 +89,18 @@ export const RefisCe2026ProposalCard: React.FC<RefisCe2026ProposalCardProps> = (
             <tbody className="divide-y divide-slate-100 bg-white font-medium">
               {REFIS_TIER_DEFINITIONS.map((def, idx) => {
                 const tier = refis.tiers[def.id];
+                const totalParcelas = getTierTotalParcelas(tier, def);
+                const remainingParcelas = getTierRemainingParcelas(tier, def);
                 return (
                   <tr key={def.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
                     <td className="py-2 px-3 text-center font-black text-[#04243b] whitespace-nowrap">
-                      {def.label}
+                      {totalParcelas}X
                     </td>
                     <td className="py-2 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
                       {formatBRL(tier?.entrada || 0)}
                     </td>
                     <td className="py-2 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                      {def.parcelasRestantesCount}x de {formatBRL(tier?.parcelaRestante || 0)}
+                      {remainingParcelas}x de {formatBRL(tier?.parcelaRestante || 0)}
                     </td>
                     <td className="py-2 px-3 text-right font-mono font-black text-[#04243b] whitespace-nowrap">
                       {formatBRL(tier?.totalPagar || 0)}

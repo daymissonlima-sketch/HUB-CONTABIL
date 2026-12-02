@@ -9,6 +9,8 @@ import React, { useState } from 'react';
 import {
   REFIS_CE_2026_META,
   REFIS_TIER_DEFINITIONS,
+  getTierTotalParcelas,
+  getTierRemainingParcelas,
 } from './constants';
 import { RefisCe2026State, RefisTierId } from './types';
 
@@ -48,8 +50,73 @@ function formatBrNumber(value: number): string {
 export const RefisCe2026Panel: React.FC<RefisCe2026PanelProps> = ({ value, onChange, embedded = false }) => {
   const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
 
-  const getFieldKey = (tierId: RefisTierId, field: 'entrada' | 'parcelaRestante' | 'totalPagar') =>
+  const getFieldKey = (tierId: RefisTierId, field: 'parcelas' | 'entrada' | 'parcelaRestante' | 'totalPagar') =>
     `${tierId}_${field}`;
+
+  const handleParcelasChange = (tierId: RefisTierId, rawVal: string) => {
+    const key = getFieldKey(tierId, 'parcelas');
+    const digitsOnly = rawVal.replace(/\D/g, '');
+    setRawInputs((prev) => ({ ...prev, [key]: digitsOnly }));
+
+    if (!digitsOnly) return;
+
+    const def = REFIS_TIER_DEFINITIONS.find((d) => d.id === tierId);
+    if (!def) return;
+
+    const parsedCount = Math.min(240, Math.max(1, parseInt(digitsOnly, 10)));
+    const remainingCount = Math.max(0, parsedCount - 1);
+    const currentTier = value.tiers[tierId];
+    const shouldRecalcTotal = !currentTier.isTotalManual || currentTier.parcelaRestante > 0;
+    const nextTotal = shouldRecalcTotal
+      ? Math.round((currentTier.entrada + remainingCount * currentTier.parcelaRestante) * 100) / 100
+      : currentTier.totalPagar;
+
+    onChange({
+      ...value,
+      tiers: {
+        ...value.tiers,
+        [tierId]: {
+          ...currentTier,
+          totalParcelas: parsedCount,
+          totalPagar: nextTotal,
+        },
+      },
+    });
+  };
+
+  const handleParcelasBlur = (tierId: RefisTierId) => {
+    const key = getFieldKey(tierId, 'parcelas');
+    const raw = rawInputs[key];
+    const def = REFIS_TIER_DEFINITIONS.find((d) => d.id === tierId);
+
+    setRawInputs((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
+    if (def && raw !== undefined && (!raw.trim() || parseInt(raw, 10) < 1)) {
+      const currentTier = value.tiers[tierId];
+      const fallbackCount = def.totalParcelas;
+      const remainingCount = Math.max(0, fallbackCount - 1);
+      const shouldRecalcTotal = !currentTier.isTotalManual || currentTier.parcelaRestante > 0;
+      const nextTotal = shouldRecalcTotal
+        ? Math.round((currentTier.entrada + remainingCount * currentTier.parcelaRestante) * 100) / 100
+        : currentTier.totalPagar;
+
+      onChange({
+        ...value,
+        tiers: {
+          ...value.tiers,
+          [tierId]: {
+            ...currentTier,
+            totalParcelas: fallbackCount,
+            totalPagar: nextTotal,
+          },
+        },
+      });
+    }
+  };
 
   const handleFieldChange = (
     tierId: RefisTierId,
@@ -64,6 +131,7 @@ export const RefisCe2026Panel: React.FC<RefisCe2026PanelProps> = ({ value, onCha
     if (!def) return;
 
     const currentTier = value.tiers[tierId];
+    const remainingCount = getTierRemainingParcelas(currentTier, def);
     let nextEntrada = currentTier.entrada;
     let nextParcela = currentTier.parcelaRestante;
     let nextTotal = currentTier.totalPagar;
@@ -71,11 +139,11 @@ export const RefisCe2026Panel: React.FC<RefisCe2026PanelProps> = ({ value, onCha
 
     if (field === 'entrada') {
       nextEntrada = numeric;
-      nextTotal = Math.round((nextEntrada + def.parcelasRestantesCount * nextParcela) * 100) / 100;
+      nextTotal = Math.round((nextEntrada + remainingCount * nextParcela) * 100) / 100;
       isTotalManual = false;
     } else if (field === 'parcelaRestante') {
       nextParcela = numeric;
-      nextTotal = Math.round((nextEntrada + def.parcelasRestantesCount * nextParcela) * 100) / 100;
+      nextTotal = Math.round((nextEntrada + remainingCount * nextParcela) * 100) / 100;
       isTotalManual = false;
     } else {
       nextTotal = numeric;
@@ -140,7 +208,7 @@ export const RefisCe2026Panel: React.FC<RefisCe2026PanelProps> = ({ value, onCha
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-[#04243b] text-white text-[10px] font-bold uppercase tracking-wider">
-              <th className="py-2.5 px-4 text-center w-24">Modalidade</th>
+              <th className="py-2.5 px-4 text-center w-28">Modalidade</th>
               <th className="py-2.5 px-4 text-right">Entrada (1ª Parc.)</th>
               <th className="py-2.5 px-4 text-right">Parcelas Restantes</th>
               <th className="py-2.5 px-4 text-right">Total a Pagar (R$)</th>
@@ -149,11 +217,18 @@ export const RefisCe2026Panel: React.FC<RefisCe2026PanelProps> = ({ value, onCha
           <tbody className="divide-y divide-slate-100 text-xs">
             {REFIS_TIER_DEFINITIONS.map((def, idx) => {
               const tier = value.tiers[def.id];
+              const totalParcelas = getTierTotalParcelas(tier, def);
+              const remainingParcelas = getTierRemainingParcelas(tier, def);
 
+              const parcelasKey = getFieldKey(def.id, 'parcelas');
               const entradaKey = getFieldKey(def.id, 'entrada');
               const parcelaKey = getFieldKey(def.id, 'parcelaRestante');
               const totalKey = getFieldKey(def.id, 'totalPagar');
 
+              const parcelasVal =
+                rawInputs[parcelasKey] !== undefined
+                  ? rawInputs[parcelasKey]
+                  : String(totalParcelas);
               const entradaVal =
                 rawInputs[entradaKey] !== undefined
                   ? rawInputs[entradaKey]
@@ -172,8 +247,21 @@ export const RefisCe2026Panel: React.FC<RefisCe2026PanelProps> = ({ value, onCha
                   key={def.id}
                   className={`${idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'} hover:bg-[#e4b35e]/5 transition-colors`}
                 >
-                  <td className="py-2.5 px-4 text-center font-black text-[#04243b]">
-                    {def.label}
+                  <td className="py-2.5 px-4 text-center">
+                    <div className="inline-flex items-center gap-1 bg-white border border-slate-200 hover:border-slate-300 focus-within:border-[#04243b] focus-within:ring-1 focus-within:ring-[#04243b]/20 rounded-lg px-2 py-1.5 transition-all">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={parcelasVal}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => handleParcelasChange(def.id, e.target.value)}
+                        onBlur={() => handleParcelasBlur(def.id)}
+                        maxLength={3}
+                        title="Alterar quantidade de parcelas desta faixa"
+                        className="w-9 text-center font-mono text-xs font-black text-[#04243b] bg-transparent focus:outline-none"
+                      />
+                      <span className="text-[11px] font-black text-[#04243b]">X</span>
+                    </div>
                   </td>
                   <td className="py-2.5 px-4 text-right">
                     <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 hover:border-slate-300 focus-within:border-[#04243b] focus-within:ring-1 focus-within:ring-[#04243b]/20 rounded-lg px-2.5 py-1.5 transition-all">
@@ -193,19 +281,24 @@ export const RefisCe2026Panel: React.FC<RefisCe2026PanelProps> = ({ value, onCha
                   <td className="py-2.5 px-4 text-right">
                     <div className="inline-flex items-center gap-2">
                       <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
-                        {def.parcelasRestantesCount}x de
+                        {remainingParcelas}x de
                       </span>
-                      <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 hover:border-slate-300 focus-within:border-[#04243b] focus-within:ring-1 focus-within:ring-[#04243b]/20 rounded-lg px-2.5 py-1.5 transition-all">
+                      <div className={`inline-flex items-center gap-1.5 border rounded-lg px-2.5 py-1.5 transition-all ${
+                        remainingParcelas === 0
+                          ? 'bg-slate-100 border-slate-200 opacity-60'
+                          : 'bg-white border-slate-200 hover:border-slate-300 focus-within:border-[#04243b] focus-within:ring-1 focus-within:ring-[#04243b]/20'
+                      }`}>
                         <span className="text-[10px] font-bold text-slate-400">R$</span>
                         <input
                           type="text"
                           inputMode="decimal"
-                          value={parcelaVal}
+                          disabled={remainingParcelas === 0}
+                          value={remainingParcelas === 0 ? '0,00' : parcelaVal}
                           onFocus={(e) => handleFocus(def.id, 'parcelaRestante', tier.parcelaRestante, e)}
                           onChange={(e) => handleFieldChange(def.id, 'parcelaRestante', e.target.value)}
                           onBlur={() => handleBlur(def.id, 'parcelaRestante')}
                           placeholder="0,00"
-                          className="w-28 text-right font-mono text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
+                          className="w-28 text-right font-mono text-xs font-semibold text-slate-800 bg-transparent focus:outline-none disabled:cursor-not-allowed"
                         />
                       </div>
                     </div>

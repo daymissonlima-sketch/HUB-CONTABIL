@@ -41,6 +41,7 @@ import {
   REFIS_CE_2026_META,
   REFIS_TIER_DEFINITIONS,
   createInitialRefisCe2026State,
+  getTierTotalParcelas,
   hasAnyRefisCe2026Value,
 } from '../features/debitos-parcelamento/refis-ce-2026';
 
@@ -459,7 +460,7 @@ export const DebtList: React.FC<DebtListProps> = ({
         totalDebt: simForm.totalDebt,
         downPayment: primaryTier.entrada,
         isDownPaymentInstallment: false,
-        installmentsCount: firstFilledDef.totalParcelas,
+        installmentsCount: getTierTotalParcelas(primaryTier, firstFilledDef),
         installmentValue: primaryTier.parcelaRestante,
         parcelamentoType: `${REFIS_CE_2026_META.programName} (${REFIS_CE_2026_META.lawLabel})`,
         totalPaid: primaryTier.totalPagar,
