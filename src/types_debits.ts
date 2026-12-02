@@ -186,6 +186,8 @@ export interface DebtSimulationLink {
   isViable: boolean;
   viabilityReason?: string;
   savedAt: string;
+  // Módulo independente (removível ao encerrar o programa): REFIS CE 2026
+  refisCe2026?: import('./features/debitos-parcelamento/refis-ce-2026').RefisCe2026State;
 }
 
 export interface DebtCustomGroup {

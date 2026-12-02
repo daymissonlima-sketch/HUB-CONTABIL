@@ -1,6 +1,8 @@
 import { jsPDF } from 'jspdf';
 import { DebtItem, ClientInfo, DebtSimulationLink, DebtCustomGroup } from '../types_debits';
 import { sortDebtsByCompetencia } from './debtParser';
+// [Módulo independente — removível ao encerrar o programa] REFIS CE 2026
+import { renderRefisCe2026SimulationBlock } from '../features/debitos-parcelamento/refis-ce-2026';
 
 // Helper to format currency in Real (BRL)
 function formatCurrency(value: number): string {
@@ -175,6 +177,23 @@ export async function exportDebtsToPDF(
     fallbackTitle: string,
     fallbackDebtTotal: number
   ) => {
+    // [Módulo independente] Quando a simulação vinculada a estes débitos for REFIS CE 2026
+    if (sim.refisCe2026) {
+      const simNumber = simCounter++;
+      currentY = renderRefisCe2026SimulationBlock({
+        doc,
+        refis: sim.refisCe2026,
+        simNumber,
+        titleContext: fallbackTitle,
+        margin,
+        pageWidth,
+        pageHeight,
+        currentY,
+        includeLegalObservations: true,
+      });
+      return;
+    }
+
     const cardH = 34; // mm
     currentY += 2;
     checkPageOverflow(cardH + 10);

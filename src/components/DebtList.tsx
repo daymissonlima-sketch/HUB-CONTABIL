@@ -33,6 +33,16 @@ import {
 import { sortDebtsByCompetencia } from '../utils/debtParser';
 import { getAdministrationOrgan } from './DebtLevantamento';
 import { GroupDebtsModal } from './GroupDebtsModal';
+// [Módulo independente — removível ao encerrar o programa] REFIS CE 2026
+import {
+  RefisCe2026Panel,
+  RefisCe2026ProposalCard,
+  RefisCe2026State,
+  REFIS_CE_2026_META,
+  REFIS_TIER_DEFINITIONS,
+  createInitialRefisCe2026State,
+  hasAnyRefisCe2026Value,
+} from '../features/debitos-parcelamento/refis-ce-2026';
 
 interface FormattedCurrencyInputProps {
   value: number;
@@ -284,7 +294,9 @@ export const DebtList: React.FC<DebtListProps> = ({
       downPaymentInstallmentValue: existing?.downPaymentInstallmentValue || 0,
       installmentsCount: existing?.installmentsCount || 60,
       installmentValue: existing?.installmentValue || 0,
-      parcelamentoType: existing?.parcelamentoType || defaultType
+      parcelamentoType: existing?.parcelamentoType || defaultType,
+      isRefisCe2026: Boolean(existing?.refisCe2026),
+      refisCe2026: existing?.refisCe2026 || createInitialRefisCe2026State()
     });
   };
 
@@ -316,7 +328,9 @@ export const DebtList: React.FC<DebtListProps> = ({
       downPaymentInstallmentValue: existing?.downPaymentInstallmentValue || 0,
       installmentsCount: existing?.installmentsCount || 60,
       installmentValue: existing?.installmentValue || 0,
-      parcelamentoType: existing?.parcelamentoType || defaultType
+      parcelamentoType: existing?.parcelamentoType || defaultType,
+      isRefisCe2026: Boolean(existing?.refisCe2026),
+      refisCe2026: existing?.refisCe2026 || createInitialRefisCe2026State()
     });
   };
 
@@ -347,7 +361,9 @@ export const DebtList: React.FC<DebtListProps> = ({
       downPaymentInstallmentValue: existing?.downPaymentInstallmentValue || 0,
       installmentsCount: existing?.installmentsCount || 60,
       installmentValue: existing?.installmentValue || 0,
-      parcelamentoType: existing?.parcelamentoType || defaultType
+      parcelamentoType: existing?.parcelamentoType || defaultType,
+      isRefisCe2026: Boolean(existing?.refisCe2026),
+      refisCe2026: existing?.refisCe2026 || createInitialRefisCe2026State()
     });
   };
 
@@ -418,6 +434,48 @@ export const DebtList: React.FC<DebtListProps> = ({
   // Save current simulation linked to the debt or category
   const handleSaveCurrentSimulation = async () => {
     if (!simForm) return;
+
+    // Fluxo modular REFIS CE 2026 vinculado diretamente a este débito / grupo
+    if (simForm.isRefisCe2026) {
+      const refisState: RefisCe2026State = simForm.refisCe2026 || createInitialRefisCe2026State();
+      if (!hasAnyRefisCe2026Value(refisState)) {
+        alert("Por favor, informe os valores de ao menos uma faixa do REFIS CE 2026.");
+        return;
+      }
+
+      const firstFilledDef =
+        REFIS_TIER_DEFINITIONS.find((d) => {
+          const t = refisState.tiers[d.id];
+          return t && (t.totalPagar > 0 || t.entrada > 0 || t.parcelaRestante > 0);
+        }) || REFIS_TIER_DEFINITIONS[0];
+      const primaryTier = refisState.tiers[firstFilledDef.id];
+
+      const payload: DebtSimulationLink = {
+        id: 'sim_' + Date.now(),
+        targetId: simForm.targetId,
+        targetType: simForm.targetType,
+        debtPeriod: simForm.period,
+        debtCategory: simForm.category,
+        totalDebt: simForm.totalDebt,
+        downPayment: primaryTier.entrada,
+        isDownPaymentInstallment: false,
+        installmentsCount: firstFilledDef.totalParcelas,
+        installmentValue: primaryTier.parcelaRestante,
+        parcelamentoType: `${REFIS_CE_2026_META.programName} (${REFIS_CE_2026_META.lawLabel})`,
+        totalPaid: primaryTier.totalPagar,
+        avgInstallment: primaryTier.parcelaRestante,
+        totalDown: primaryTier.entrada,
+        financedAmount: Math.max(0, primaryTier.totalPagar - primaryTier.entrada),
+        isViable: true,
+        savedAt: new Date().toISOString(),
+        refisCe2026: refisState
+      };
+
+      await onSaveSimulation(payload);
+      setActiveSimulationTarget(null);
+      setSimForm(null);
+      return;
+    }
 
     if (simForm.totalDebt <= 0) {
       alert("Por favor, informe o valor total atualizado do débito.");
@@ -687,7 +745,13 @@ export const DebtList: React.FC<DebtListProps> = ({
                     title={groupSim ? 'Simulação Salva - Clique para Editar' : 'Simular parcelamento desta categoria'}
                   >
                     <TrendingUp className="h-3 w-3 text-[#3EA049]" />
-                    <span>{groupSim ? `${groupSim.installmentsCount}x de ${formatCurrency(groupSim.avgInstallment)}` : 'Simular Parcelamento'}</span>
+                    <span>
+                      {groupSim
+                        ? (groupSim.refisCe2026
+                            ? REFIS_CE_2026_META.programName
+                            : `${groupSim.installmentsCount}x de ${formatCurrency(groupSim.avgInstallment)}`)
+                        : 'Simular Parcelamento'}
+                    </span>
                   </button>
                 )}
 
@@ -1194,7 +1258,13 @@ export const DebtList: React.FC<DebtListProps> = ({
                                       title={groupSim ? 'Simulação de Grupo Salva - Clique para Editar' : 'Simular parcelamento unificado deste grupo'}
                                     >
                                       <TrendingUp className="h-3.5 w-3.5 text-[#3EA049]" />
-                                      <span>{groupSim ? `${groupSim.installmentsCount}x de ${formatCurrency(groupSim.avgInstallment)}` : 'Simular Parcelamento'}</span>
+                                      <span>
+                                        {groupSim
+                                          ? (groupSim.refisCe2026
+                                              ? REFIS_CE_2026_META.programName
+                                              : `${groupSim.installmentsCount}x de ${formatCurrency(groupSim.avgInstallment)}`)
+                                          : 'Simular Parcelamento'}
+                                      </span>
                                     </button>
 
                                     {/* Editar Categorias do Grupo */}
@@ -1393,6 +1463,18 @@ const SimulationProposalCard: React.FC<SimulationProposalCardProps> = ({
   onDelete,
   hideTopHeader = false
 }) => {
+  if (sim.refisCe2026) {
+    return (
+      <RefisCe2026ProposalCard
+        title={title}
+        refis={sim.refisCe2026}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        hideTopHeader={hideTopHeader}
+      />
+    );
+  }
+
   const totalDown = sim.totalDown ?? sim.downPayment ?? 0;
   const qtdEntrada = sim.isDownPaymentInstallment
     ? `${sim.downPaymentInstallmentsCount || 12}x (Parcelada)`
@@ -1543,7 +1625,42 @@ const InlineSimulationEditor: React.FC<InlineSimulationEditorProps> = ({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Seletor discreto: REFIS CE 2026 */}
+          <label
+            className={`flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer select-none ${
+              simForm.isRefisCe2026
+                ? 'bg-[#04243b] text-[#e4b35e] border-[#04243b] shadow-2xs'
+                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(simForm.isRefisCe2026)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setSimForm((prev: any) => ({
+                  ...prev,
+                  isRefisCe2026: checked,
+                  refisCe2026: prev.refisCe2026 || createInitialRefisCe2026State(),
+                }));
+              }}
+              className="sr-only"
+            />
+            <span
+              className={`w-6 h-3.5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                simForm.isRefisCe2026 ? 'bg-[#e4b35e]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`w-2.5 h-2.5 rounded-full bg-white shadow-2xs transition-transform ${
+                  simForm.isRefisCe2026 ? 'translate-x-2.5' : 'translate-x-0'
+                }`}
+              />
+            </span>
+            <span className="whitespace-nowrap">{REFIS_CE_2026_META.programName}</span>
+          </label>
+
           <span className="text-xs font-mono font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
             Débito: {formatCurrency(simForm.totalDebt)}
           </span>
@@ -1557,7 +1674,16 @@ const InlineSimulationEditor: React.FC<InlineSimulationEditorProps> = ({
         </div>
       </div>
 
-      {/* Grid Inputs & Results Table */}
+      {/* Conteúdo: REFIS CE 2026 (quando marcado) ou Simulação Padrão */}
+      {simForm.isRefisCe2026 ? (
+        <RefisCe2026Panel
+          embedded
+          value={simForm.refisCe2026 || createInitialRefisCe2026State()}
+          onChange={(nextRefis) =>
+            setSimForm((prev: any) => ({ ...prev, refisCe2026: nextRefis }))
+          }
+        />
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
         {/* Left: Input Parameters (7 cols) */}
@@ -1798,6 +1924,7 @@ const InlineSimulationEditor: React.FC<InlineSimulationEditorProps> = ({
         </div>
 
       </div>
+      )}
 
       {/* Action Buttons */}
       <div className="pt-3 border-t border-slate-150 flex flex-wrap items-center justify-end gap-2">
