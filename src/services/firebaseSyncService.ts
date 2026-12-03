@@ -236,7 +236,9 @@ function getCompanySyncSignature(c: Company): string {
     ultNSU: c.ultimoNSU,
     maxNSU: c.maxNSU,
     concluida: c.varredura90DiasConcluida,
+    regime: c.regimeTributario,
     vista: c.vendaVistaPercent,
+    prazo: c.vendaPrazoPercent,
   });
 }
 

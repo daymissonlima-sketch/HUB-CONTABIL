@@ -6,6 +6,7 @@ export const COMPANIES_STORAGE_KEY = 'moreira_lima_companies';
 export const COMPANIES_UPDATED_EVENT = 'moreira_lima_companies_updated';
 export const COMPANIES_MIGRATION_VERSION_KEY = 'moreira_lima_faturamento_version';
 export const CURRENT_FATURAMENTO_VERSION = 'v2_default_100_vista';
+const MENDES_PARENTE_14488773_MIGRATION_KEY = 'moreira_lima_fix_14488773_v1';
 
 export function getCleanDocument(doc: string | undefined | null): string {
   return (doc || '').replace(/\D/g, '');
@@ -16,7 +17,7 @@ export function isBlacklistedCompany(_company?: { razaoSocial?: string; cnpj?: s
 }
 
 /**
- * Relação oficial das 11 empresas com percentuais de faturamento excepcionais preservados:
+ * Relação oficial das 10 empresas com percentuais de faturamento excepcionais preservados:
  * - 10% à Vista / 90% a Prazo:
  *   - 10.599.113/0001-09: AR DISTRIBUIDORA DE PRODUTOS ALIMENTICIOS LTDA
  *   - 09.662.119/0001-02: CEARA DISTRIBUIDORA DE PRODUTOS ALIMENTICIOS LTDA
@@ -25,14 +26,14 @@ export function isBlacklistedCompany(_company?: { razaoSocial?: string; cnpj?: s
  *   - 08.470.032/0008-39: MENDES E PARENTE LTDA
  *   - 08.470.032/0001-62: MENDES E PARENTE LTDA ME
  *   - 36.647.797/0001-60: MENDES E PARENTE REPRESENTACAO COMERCIAL LTDA
- *   - 14.488.773/0001-73: MENDES PARENTE CONSULTORIA EMPRESARIAL LTDA
  * - 40% à Vista / 60% a Prazo:
  *   - 07.368.386/0003-08: SL DISTRIBUIDORA DE PRODUTOS ALIMENTICIOS LTDA
  *   - 07.368.386/0001-38: SL DISTRIBUIDORA DE PRODUTOS ALIMENTICIOS LTDA
  * - 100% à Vista / 0% a Prazo:
  *   - 09.447.072/0001-56: SERSIL EMPREENDIMENTOS IMOBILIARIOS LTDA
  * 
- * Todas as DEMAIS empresas do sistema possuem como padrão 100% à Vista e 0% a Prazo.
+ * Todas as DEMAIS empresas do sistema (incluindo 14.488.773/0001-73: MENDES PARENTE CONSULTORIA EMPRESARIAL LTDA)
+ * possuem como padrão 100% à Vista e 0% a Prazo.
  */
 export const CNPJ_EXCEPTIONS_FATURAMENTO: Record<string, { vista: number; prazo: number; razao: string }> = {
   '10599113000109': { vista: 10, prazo: 90, razao: 'AR DISTRIBUIDORA DE PRODUTOS ALIMENTICIOS LTDA' },
@@ -45,7 +46,6 @@ export const CNPJ_EXCEPTIONS_FATURAMENTO: Record<string, { vista: number; prazo:
   '07368386000138': { vista: 40, prazo: 60, razao: 'SL DISTRIBUIDORA DE PRODUTOS ALIMENTICIOS LTDA' },
   '09447072000156': { vista: 100, prazo: 0, razao: 'SERSIL EMPREENDIMENTOS IMOBILIARIOS LTDA' },
   '36647797000160': { vista: 10, prazo: 90, razao: 'MENDES E PARENTE REPRESENTACAO COMERCIAL LTDA' },
-  '14488773000173': { vista: 10, prazo: 90, razao: 'MENDES PARENTE CONSULTORIA EMPRESARIAL LTDA' },
 };
 
 export function isExceptionCompany(cleanDoc: string): boolean {
@@ -83,6 +83,9 @@ export function loadStoredCompanies(): Company[] {
   const stored = typeof window !== 'undefined' ? localStorage.getItem(COMPANIES_STORAGE_KEY) : null;
   const migrationDone = typeof window !== 'undefined'
     ? localStorage.getItem(COMPANIES_MIGRATION_VERSION_KEY) === CURRENT_FATURAMENTO_VERSION
+    : false;
+  const mendesParenteFixDone = typeof window !== 'undefined'
+    ? localStorage.getItem(MENDES_PARENTE_14488773_MIGRATION_KEY) === 'done'
     : false;
 
   let reconciledCompanies: Company[] = [];
@@ -126,13 +129,21 @@ export function loadStoredCompanies(): Company[] {
             }
           }
 
+          const isMendesParenteFixTarget = !mendesParenteFixDone && clean === '14488773000173';
+          if (isMendesParenteFixTarget) {
+            resolvedVista = 100;
+            resolvedPrazo = 0;
+          }
+
           return {
             ...official,
             ...storedItem,
             id: storedItem.id || official.id,
             razaoSocial: storedItem.razaoSocial || official.razaoSocial,
             cnpj: storedItem.cnpj || official.cnpj,
-            regimeTributario: storedItem.regimeTributario || official.regimeTributario || 'SIMPLES_NACIONAL',
+            regimeTributario: isMendesParenteFixTarget
+              ? 'LUCRO_PRESUMIDO'
+              : (storedItem.regimeTributario || official.regimeTributario || 'SIMPLES_NACIONAL'),
             vendaVistaPercent: resolvedVista,
             vendaPrazoPercent: resolvedPrazo,
             opcaoSimples: storedItem.opcaoSimples !== undefined ? storedItem.opcaoSimples : official.opcaoSimples ?? (official.regimeTributario === 'SIMPLES_NACIONAL'),
@@ -270,6 +281,7 @@ export function loadStoredCompanies(): Company[] {
     try {
       localStorage.setItem(COMPANIES_STORAGE_KEY, JSON.stringify(cleanedList));
       localStorage.setItem(COMPANIES_MIGRATION_VERSION_KEY, CURRENT_FATURAMENTO_VERSION);
+      localStorage.setItem(MENDES_PARENTE_14488773_MIGRATION_KEY, 'done');
     } catch (e) {
       console.error('Erro ao persistir base reconciliada:', e);
     }
