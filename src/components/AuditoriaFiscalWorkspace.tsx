@@ -688,6 +688,7 @@ export function AuditoriaFiscalWorkspace() {
   const [sigaConfrontSearch, setSigaConfrontSearch] = useState<string>('');
   const [sigaConfrontPage, setSigaConfrontPage] = useState<number>(1);
   const [showLoadedFilesModal, setShowLoadedFilesModal] = useState<boolean>(false);
+  const [confirmClearLoadedFiles, setConfirmClearLoadedFiles] = useState<boolean>(false);
   const sigaConfrontItemsPerPage = 25;
 
   const sigaSefazConfrontation = useMemo(() => {
@@ -6334,28 +6335,37 @@ export function AuditoriaFiscalWorkspace() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between text-xs text-slate-500 font-bold px-1">
                     <span>{loadedFiles.length} {loadedFiles.length === 1 ? 'arquivo importado' : 'arquivos importados'}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm('Tem certeza que deseja limpar todos os relatórios importados?')) {
-                          setLoadedFiles([]);
-                          setSefazRows([]);
-                          setErpIcmsItems([]);
-                          setSelectedIcmsProductKeys([]);
-                          setIsIcmsProductSelectorOpen(false);
-                          setIcmsProductSearchQuery('');
-                          setOrganizadorEntradas([]);
-                          setOrganizadorSaidas([]);
-                          setPisCofinsRows([]);
-                          setRawSefazText('');
-                          setErpRowsText('');
-                          setSigaTaxText('');
-                        }
-                      }}
-                      className="text-xs text-red-600 hover:text-red-800 font-bold hover:underline cursor-pointer"
-                    >
-                      Limpar todos
-                    </button>
+                    {confirmClearLoadedFiles ? (
+                      <div className="inline-flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1">
+                        <span className="text-[11px] font-bold text-red-700">Confirmar limpeza?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleClearDataLake();
+                            setConfirmClearLoadedFiles(false);
+                          }}
+                          className="text-[11px] font-black text-red-700 hover:underline cursor-pointer"
+                        >
+                          Sim
+                        </button>
+                        <span className="text-red-300">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearLoadedFiles(false)}
+                          className="text-[11px] font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearLoadedFiles(true)}
+                        className="text-xs text-red-600 hover:text-red-800 font-bold hover:underline cursor-pointer"
+                      >
+                        Limpar todos
+                      </button>
+                    )}
                   </div>
 
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50">

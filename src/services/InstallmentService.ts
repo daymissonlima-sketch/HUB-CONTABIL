@@ -15,6 +15,7 @@
 
 import { DebtSimulationLink } from '../types_debits';
 import { saveToIDB, getFromIDB } from '../utils/idbStorage';
+import { normalizeDebtCategoryTitle } from '../utils/debtParser';
 
 export const DEBT_SIMULATION_UPDATED_EVENT = 'moreira_lima_debt_simulations_updated';
 
@@ -96,6 +97,47 @@ function getStorageKey(companyIdOrCnpj?: string): string {
   return `ml_debt_simulations_${clean}`;
 }
 
+function migrateSimulationsRecord(
+  rawMap: Record<string, DebtSimulationLink>
+): { map: Record<string, DebtSimulationLink>; changed: boolean } {
+  const next: Record<string, DebtSimulationLink> = {};
+  let changed = false;
+
+  for (const [k, sim] of Object.entries(rawMap || {})) {
+    let nextKey = k;
+    let nextSim = sim;
+
+    if (k.startsWith('group:')) {
+      const catPart = k.slice('group:'.length);
+      const normalizedCat = normalizeDebtCategoryTitle(catPart);
+      if (normalizedCat !== catPart) {
+        nextKey = `group:${normalizedCat}`;
+        nextSim = {
+          ...sim,
+          targetId: nextKey,
+          debtCategory: normalizedCat,
+        };
+        changed = true;
+      }
+    } else if (sim?.debtCategory) {
+      const normalizedCat = normalizeDebtCategoryTitle(sim.debtCategory);
+      if (normalizedCat !== sim.debtCategory) {
+        nextSim = {
+          ...sim,
+          debtCategory: normalizedCat,
+        };
+        changed = true;
+      }
+    }
+
+    if (!next[nextKey] || nextKey === k) {
+      next[nextKey] = nextSim;
+    }
+  }
+
+  return { map: next, changed };
+}
+
 /**
  * Lê todas as simulações vinculadas a débitos/categorias de forma síncrona
  */
@@ -107,7 +149,12 @@ export function getAllLinkedSimulationsSync(
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return {};
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    const { map, changed } = migrateSimulationsRecord(parsed);
+    if (changed) {
+      localStorage.setItem(key, JSON.stringify(map));
+    }
+    return map;
   } catch (e) {
     console.error('Erro ao ler simulações vinculadas do localStorage:', e);
     return {};
@@ -191,6 +238,31 @@ export async function removeLinkedSimulation(
 }
 
 /**
+ * Remove todas as simulações vinculadas de um CNPJ/empresa (e do escopo global)
+ */
+export async function clearAllLinkedSimulations(companyIdOrCnpj?: string): Promise<void> {
+  const keys = Array.from(new Set<string>([getStorageKey(companyIdOrCnpj), getStorageKey('global')]));
+
+  for (const key of keys) {
+    try {
+      localStorage.removeItem(key);
+    } catch (e) {
+      console.warn('Aviso: falha ao limpar simulações do localStorage:', e);
+    }
+
+    try {
+      await saveToIDB(key, JSON.stringify({}));
+    } catch (e) {
+      console.warn('Aviso: falha ao limpar simulações no IndexedDB:', e);
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(DEBT_SIMULATION_UPDATED_EVENT, { detail: { cleared: true } }));
+  }
+}
+
+/**
  * Sincroniza do IndexedDB para o LocalStorage na inicialização
  */
 export async function syncSimulationsFromIDB(companyIdOrCnpj?: string): Promise<Record<string, DebtSimulationLink>> {
@@ -198,8 +270,14 @@ export async function syncSimulationsFromIDB(companyIdOrCnpj?: string): Promise<
   try {
     const idbData = await getFromIDB(key);
     if (idbData) {
-      localStorage.setItem(key, idbData);
-      return JSON.parse(idbData);
+      const parsed = JSON.parse(idbData);
+      const { map, changed } = migrateSimulationsRecord(parsed);
+      const serialized = JSON.stringify(map);
+      localStorage.setItem(key, serialized);
+      if (changed) {
+        await saveToIDB(key, serialized);
+      }
+      return map;
     }
   } catch (e) {
     console.error('Erro ao sincronizar simulações do IndexedDB:', e);

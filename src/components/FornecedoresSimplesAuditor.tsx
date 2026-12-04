@@ -106,6 +106,12 @@ export const FornecedoresSimplesAuditor: React.FC = () => {
 
   // Notification
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'warning' | 'error' } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   // Batch queue state
   const [batchState, setBatchState] = useState<BatchProcessingState>({
@@ -271,21 +277,26 @@ export const FornecedoresSimplesAuditor: React.FC = () => {
   // Delete an audit session
   const handleDeleteAuditSession = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm('Tem certeza que deseja excluir esta consulta e seus fornecedores salvos?')) return;
+    setConfirmDialog({
+      title: 'Excluir Consulta',
+      message: 'Tem certeza que deseja excluir esta consulta e seus fornecedores salvos?',
+      confirmLabel: 'Excluir',
+      onConfirm: () => {
+        const updated = historico.filter(h => h.id !== id);
+        setHistorico(updated);
+        try {
+          localStorage.setItem(HISTORICO_STORAGE_KEY, JSON.stringify(updated));
+        } catch {}
 
-    const updated = historico.filter(h => h.id !== id);
-    setHistorico(updated);
-    try {
-      localStorage.setItem(HISTORICO_STORAGE_KEY, JSON.stringify(updated));
-    } catch {}
-
-    if (activeAuditId === id) {
-      setActiveAuditId(null);
-      setFornecedores([]);
-      saveFornecedores([]);
-      setCurrentScreen('list');
-    }
-    showToast('Consulta excluída do histórico com sucesso.', 'success');
+        if (activeAuditId === id) {
+          setActiveAuditId(null);
+          setFornecedores([]);
+          saveFornecedores([]);
+          setCurrentScreen('list');
+        }
+        showToast('Consulta excluída do histórico com sucesso.', 'success');
+      }
+    });
   };
 
   // Change active company directly inside Screen 2 audit view & auto-save
@@ -571,10 +582,15 @@ export const FornecedoresSimplesAuditor: React.FC = () => {
   };
 
   const handleClearAll = () => {
-    if (window.confirm('Tem certeza que deseja limpar toda a lista de fornecedores? Esta ação não pode ser desfeita.')) {
-      updateFornecedores([]);
-      showToast('Lista de fornecedores esvaziada.', 'success');
-    }
+    setConfirmDialog({
+      title: 'Limpar Fornecedores',
+      message: 'Tem certeza que deseja limpar toda a lista de fornecedores? Esta ação não pode ser desfeita.',
+      confirmLabel: 'Limpar Lista',
+      onConfirm: () => {
+        updateFornecedores([]);
+        showToast('Lista de fornecedores esvaziada.', 'success');
+      }
+    });
   };
 
   const handleConsultarIndividual = async (id: string) => {
@@ -2176,6 +2192,46 @@ export const FornecedoresSimplesAuditor: React.FC = () => {
 
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {confirmDialog && (
+        <div className="fixed inset-0 z-[120] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="p-5 flex items-start gap-3.5">
+              <div className="p-2.5 rounded-full bg-rose-50 text-rose-600 shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="space-y-1 flex-1">
+                <h4 className="text-sm font-extrabold text-[#04243b] uppercase tracking-wider">
+                  {confirmDialog.title}
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {confirmDialog.message}
+                </p>
+              </div>
+            </div>
+            <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  action();
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-sm"
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
           </div>
         </div>
       )}

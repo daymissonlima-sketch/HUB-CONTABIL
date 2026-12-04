@@ -45,6 +45,7 @@ export const GroupDebtsModal: React.FC<GroupDebtsModalProps> = ({
   const [groupName, setGroupName] = useState('');
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   // Group unique categories available in the current debts list
   const availableCategories = useMemo(() => {
@@ -75,6 +76,7 @@ export const GroupDebtsModal: React.FC<GroupDebtsModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
+    setIsConfirmingDelete(false);
 
     if (editingGroup) {
       setGroupName(editingGroup.name);
@@ -173,10 +175,9 @@ export const GroupDebtsModal: React.FC<GroupDebtsModalProps> = ({
 
   const handleDelete = () => {
     if (!editingGroup || !onDelete) return;
-    if (confirm(`Deseja realmente desagrupar "${editingGroup.name}"? As categorias voltarão a ser exibidas separadamente.`)) {
-      onDelete(editingGroup.id);
-      onClose();
-    }
+    onDelete(editingGroup.id);
+    setIsConfirmingDelete(false);
+    onClose();
   };
 
   return (
@@ -383,14 +384,34 @@ export const GroupDebtsModal: React.FC<GroupDebtsModalProps> = ({
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2.5">
           <div>
             {editingGroup && onDelete && (
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
-              >
-                <Trash2 className="h-4 w-4" />
-                <span>Desagrupar</span>
-              </button>
+              isConfirmingDelete ? (
+                <div className="inline-flex items-center gap-2 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5">
+                  <span className="text-[11px] font-bold text-rose-700">Desagrupar?</span>
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                  >
+                    Sim
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsConfirmingDelete(false)}
+                    className="px-2 py-0.5 text-slate-600 hover:text-slate-800 text-[11px] font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmingDelete(true)}
+                  className="px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>Desagrupar</span>
+                </button>
+              )
             )}
           </div>
 

@@ -157,6 +157,150 @@ export function sortDebtsByCompetencia<T extends { period: string }>(debts: T[])
   });
 }
 
+export function normalizeDebtCategoryTitle(title: string): string {
+  const raw = (title || '').trim();
+  if (!raw) return raw;
+  const normalized = raw
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+  if (
+    (normalized.includes('DIV.ATIVA') || normalized.includes('DIV ATIVA') || normalized.includes('DIVIDA ATIVA')) &&
+    normalized.includes('CONTRIBUICAO SOCIAL')
+  ) {
+    return 'CSLL (PGFN)';
+  }
+  return raw;
+}
+
+export function inferCategoryOrgan(
+  categoryTitle: string,
+  categories?: DebtCategory[]
+): 'RFB' | 'PGFN' | 'SEFAZ' | 'PGE' | 'SEFIN' | 'PGM' {
+  const matched = categories?.find(
+    c => c.title.trim().toLowerCase() === (categoryTitle || '').trim().toLowerCase()
+  );
+
+  const resolveOrgan = (
+    origin: 'FEDERAL' | 'ESTADUAL' | 'MUNICIPAL',
+    scope: 'ADMINISTRATIVO' | 'DIVIDA_ATIVA'
+  ) => {
+    if (origin === 'FEDERAL') return scope === 'ADMINISTRATIVO' ? 'RFB' : 'PGFN';
+    if (origin === 'ESTADUAL') return scope === 'ADMINISTRATIVO' ? 'SEFAZ' : 'PGE';
+    return scope === 'ADMINISTRATIVO' ? 'SEFIN' : 'PGM';
+  };
+
+  if (matched) {
+    return resolveOrgan(matched.origin, matched.scope);
+  }
+
+  const norm = (categoryTitle || '')
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const isDividaAtiva =
+    norm.includes('PGFN') ||
+    norm.includes('PGE') ||
+    norm.includes('PGM') ||
+    norm.includes('DIV.ATIVA') ||
+    norm.includes('DIV ATIVA') ||
+    norm.includes('DIVIDA ATIVA');
+
+  if (norm.includes('ICMS') || norm.includes('FECOP') || norm.includes('SEFAZ') || norm.includes('PGE')) {
+    return isDividaAtiva ? 'PGE' : 'SEFAZ';
+  }
+  if (norm.includes('ISS') || norm.includes('SEFIN') || norm.includes('PGM')) {
+    return isDividaAtiva ? 'PGM' : 'SEFIN';
+  }
+  return isDividaAtiva ? 'PGFN' : 'RFB';
+}
+
+export function getCategoryReportSortPriority(
+  categoryTitle: string,
+  categories?: DebtCategory[]
+): { organRank: number; taxRank: number } {
+  const organ = inferCategoryOrgan(categoryTitle, categories);
+  const organRanking: Record<string, number> = {
+    RFB: 1,
+    PGFN: 2,
+    SEFAZ: 3,
+    PGE: 4,
+    SEFIN: 5,
+    PGM: 6,
+  };
+  const organRank = organRanking[organ] || 99;
+
+  const norm = (categoryTitle || '')
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  let taxRank = 59;
+  if (norm.includes('PARCELAMENTO')) {
+    if (norm.includes('PREVIDENCI')) taxRank = 71;
+    else if (norm.includes('SIMPLES')) taxRank = 72;
+    else if (norm.includes('MEI')) taxRank = 73;
+    else if (norm.includes('DEMAIS')) taxRank = 74;
+    else if (norm.includes('ICMS')) taxRank = 75;
+    else taxRank = 79;
+  } else if (norm.includes('MULTA')) {
+    taxRank = 60;
+  } else if (norm.includes('IRPJ')) {
+    taxRank = 10;
+  } else if (norm.includes('CSLL') || (norm.includes('CONTRIBUI') && norm.includes('SOCIAL'))) {
+    taxRank = 11;
+  } else if (norm.includes('PIS')) {
+    taxRank = 20;
+  } else if (norm.includes('COFINS')) {
+    taxRank = 21;
+  } else if (norm.includes('SIMPLES') || norm.includes('DAS')) {
+    taxRank = 30;
+  } else if (norm.includes('PREVIDENCI') || norm.includes('INSS') || norm.includes('CP-SEGUR')) {
+    taxRank = 40;
+  } else if (norm.includes('ICMS SUBSTITU')) {
+    taxRank = 52;
+  } else if (norm.includes('ICMS ANTECIPADO')) {
+    taxRank = 51;
+  } else if (norm.includes('FECOP')) {
+    taxRank = 53;
+  } else if (norm.includes('ICMS')) {
+    taxRank = 50;
+  } else if (norm.includes('ISS')) {
+    taxRank = 55;
+  }
+
+  return { organRank, taxRank };
+}
+
+export function sortCategoriesForReport(
+  categoryTitles: string[],
+  categories?: DebtCategory[]
+): string[] {
+  return [...categoryTitles].sort((a, b) => {
+    const pa = getCategoryReportSortPriority(a, categories);
+    const pb = getCategoryReportSortPriority(b, categories);
+    if (pa.organRank !== pb.organRank) return pa.organRank - pb.organRank;
+    if (pa.taxRank !== pb.taxRank) return pa.taxRank - pb.taxRank;
+    return a.localeCompare(b, 'pt-BR', { sensitivity: 'base' });
+  });
+}
+
+export function sortDebtsForReport<T extends { category: string; period: string }>(
+  debts: T[],
+  categories?: DebtCategory[]
+): T[] {
+  const byComp = sortDebtsByCompetencia(debts);
+  return byComp.sort((a, b) => {
+    const pa = getCategoryReportSortPriority(a.category, categories);
+    const pb = getCategoryReportSortPriority(b.category, categories);
+    if (pa.organRank !== pb.organRank) return pa.organRank - pb.organRank;
+    if (pa.taxRank !== pb.taxRank) return pa.taxRank - pb.taxRank;
+    return a.category.localeCompare(b.category, 'pt-BR', { sensitivity: 'base' });
+  });
+}
+
 // Helper to split a CSV line properly, handling commas/semicolons and quotes
 function parseCsvLine(line: string): string[] {
   const result: string[] = [];
@@ -438,14 +582,24 @@ export function parseSituationFiscalText(text: string, categories?: DebtCategory
 
       let category = 'DAS SIMPLES NACIONAL';
       const uCategory = rawCategory.toUpperCase();
+      const uNormalized = uCategory.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const isPgfn = uNormalized.includes('DIV.ATIVA') || uNormalized.includes('DIV ATIVA') || uNormalized.includes('DIVIDA ATIVA') || uNormalized.includes('PGFN');
       
       const matchedCat = categories?.find(cat => cat.code && uCategory.includes(cat.code.trim().toUpperCase()));
       if (matchedCat) {
         category = matchedCat.title;
+      } else if (isPgfn && (uNormalized.includes('CSLL') || (uNormalized.includes('CONTRIBUICAO') && uNormalized.includes('SOCIAL')))) {
+        category = 'CSLL (PGFN)';
+      } else if (isPgfn && uNormalized.includes('IRPJ')) {
+        category = 'IRPJ (PGFN)';
+      } else if (isPgfn && uNormalized.includes('PIS')) {
+        category = 'PIS (PGFN)';
+      } else if (isPgfn && uNormalized.includes('COFINS')) {
+        category = 'COFINS (PGFN)';
       } else if (uCategory.includes('CP-SEGUR') || uCategory.includes('INSS') || uCategory.includes('PREV')) {
-        category = 'PARCELAMENTO PREVIDENCIÁRIO';
+        category = isPgfn ? 'PREVIDENCIÁRIO (PGFN)' : 'PARCELAMENTO PREVIDENCIÁRIO';
       } else if (uCategory.includes('SIMPLES NACIONAL') || uCategory.includes('PGDAS')) {
-        category = 'DAS SIMPLES NACIONAL';
+        category = isPgfn ? 'DAS SIMPLES NACIONAL (PGFN)' : 'DAS SIMPLES NACIONAL';
       } else if (uCategory.includes('FECOP')) {
         category = 'FECOP';
       } else if (uCategory.includes('ANTECIPA')) {
@@ -460,14 +614,14 @@ export function parseSituationFiscalText(text: string, categories?: DebtCategory
         category = 'COFINS';
       } else if (uCategory.includes('IRPJ')) {
         category = 'IRPJ';
-      } else if (uCategory.includes('CSLL')) {
+      } else if (uCategory.includes('CSLL') || (uNormalized.includes('CONTRIBUICAO') && uNormalized.includes('SOCIAL'))) {
         category = 'CSLL';
       } else if (uCategory.includes('ICMS')) {
         category = 'ICMS';
       } else if (uCategory.includes('ISS')) {
         category = 'ISS';
       } else {
-        category = rawCategory.toUpperCase();
+        category = normalizeDebtCategoryTitle(rawCategory).toUpperCase();
       }
 
       debts.push({

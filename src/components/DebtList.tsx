@@ -30,7 +30,7 @@ import {
   getSimulationResults, 
   formatCurrency 
 } from '../services/InstallmentService';
-import { sortDebtsByCompetencia } from '../utils/debtParser';
+import { sortDebtsByCompetencia, sortCategoriesForReport } from '../utils/debtParser';
 import { getAdministrationOrgan } from './DebtLevantamento';
 import { GroupDebtsModal } from './GroupDebtsModal';
 // [Módulo independente — removível ao encerrar o programa] REFIS CE 2026
@@ -185,6 +185,7 @@ export const DebtList: React.FC<DebtListProps> = ({
   // Checkbox selection state for creating groups directly from list
   const [selectedCategoriesForGroup, setSelectedCategoriesForGroup] = useState<string[]>([]);
   const [newGroupNameInput, setNewGroupNameInput] = useState<string>('');
+  const [confirmingUngroupId, setConfirmingUngroupId] = useState<string | null>(null);
 
   // Active form state for the inline simulation
   const [simForm, setSimForm] = useState<{
@@ -201,7 +202,19 @@ export const DebtList: React.FC<DebtListProps> = ({
     installmentsCount: number;
     installmentValue: number;
     parcelamentoType: string;
+    isRefisCe2026: boolean;
+    refisCe2026: RefisCe2026State;
   } | null>(null);
+
+  useEffect(() => {
+    if (debts.length === 0) {
+      setActiveSimulationTarget(null);
+      setSimForm(null);
+      setSelectedCategoriesForGroup([]);
+      setNewGroupNameInput('');
+      setConfirmingUngroupId(null);
+    }
+  }, [debts.length]);
 
   // Helper to find category info by title
   const getCategoryByTitle = (title: string): DebtCategory => {
@@ -1101,6 +1114,7 @@ export const DebtList: React.FC<DebtListProps> = ({
                 Criar Grupo Agora
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setSelectedCategoriesForGroup([]);
                   setNewGroupNameInput('');
@@ -1170,7 +1184,10 @@ export const DebtList: React.FC<DebtListProps> = ({
                     if (organDebts.length === 0) return null;
 
                     const organTotal = organDebts.reduce((sum, item) => sum + item.total, 0);
-                    const organCategories = Array.from(new Set(organDebts.map(d => d.category))) as string[];
+                    const organCategories = sortCategoriesForReport(
+                      Array.from(new Set(organDebts.map(d => d.category))) as string[],
+                      categories
+                    );
 
                     // Find which custom groups have debts in this organ
                     const organCustomGroups = (customGroups || []).filter(g =>
@@ -1279,17 +1296,37 @@ export const DebtList: React.FC<DebtListProps> = ({
 
                                     {/* Desagrupar */}
                                     {onDeleteCustomGroup && (
-                                      <button
-                                        onClick={() => {
-                                          if (confirm(`Deseja desagrupar "${customGroup.name}"? As categorias voltarão a ser exibidas separadamente.`)) {
-                                            onDeleteCustomGroup(customGroup.id);
-                                          }
-                                        }}
-                                        className="p-1.5 bg-white/80 hover:bg-rose-50 text-rose-600 rounded-xl transition-colors cursor-pointer border border-amber-400/60"
-                                        title="Desagrupar categorias"
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                      </button>
+                                      confirmingUngroupId === customGroup.id ? (
+                                        <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-xl px-2 py-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              onDeleteCustomGroup(customGroup.id);
+                                              setConfirmingUngroupId(null);
+                                            }}
+                                            className="text-[10px] font-black text-rose-700 hover:underline cursor-pointer"
+                                          >
+                                            Confirmar
+                                          </button>
+                                          <span className="text-rose-300">|</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmingUngroupId(null)}
+                                            className="text-[10px] font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+                                          >
+                                            Cancelar
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmingUngroupId(customGroup.id)}
+                                          className="p-1.5 bg-white/80 hover:bg-rose-50 text-rose-600 rounded-xl transition-colors cursor-pointer border border-amber-400/60"
+                                          title="Desagrupar categorias"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      )
                                     )}
 
                                     {/* Total Grupo */}

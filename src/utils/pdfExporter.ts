@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { DebtItem, ClientInfo, DebtSimulationLink, DebtCustomGroup } from '../types_debits';
-import { sortDebtsByCompetencia } from './debtParser';
+import { sortDebtsByCompetencia, sortCategoriesForReport } from './debtParser';
 // [Módulo independente — removível ao encerrar o programa] REFIS CE 2026
 import { renderRefisCe2026SimulationBlock } from '../features/debitos-parcelamento/refis-ce-2026';
 
@@ -314,9 +314,22 @@ export async function exportDebtsToPDF(
     currentY = cardY + cardH + 7;
   };
 
-  // Unique categories
+  // Unique categories ordered by report rules (RFB -> PGFN, IRPJ/CSLL and PIS/COFINS grouped)
   const allUniqueDebtCategories = Array.from(new Set(debts.map(d => d.category)));
-  const targetCategories = allUniqueDebtCategories.length > 0 ? allUniqueDebtCategories : categories;
+  const categoryOrderMap = new Map(categories.map((c, idx) => [c.toLowerCase(), idx]));
+  const rawTargets = allUniqueDebtCategories.length > 0 ? allUniqueDebtCategories : categories;
+  const targetCategories =
+    categories.length > 0
+      ? [...rawTargets].sort((a, b) => {
+          const idxA = categoryOrderMap.get(a.toLowerCase());
+          const idxB = categoryOrderMap.get(b.toLowerCase());
+          if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+          if (idxA !== undefined) return -1;
+          if (idxB !== undefined) return 1;
+          const orderedPair = sortCategoriesForReport([a, b]);
+          return orderedPair[0] === a ? -1 : 1;
+        })
+      : sortCategoriesForReport(rawTargets);
 
   if (debts.length === 0) {
     doc.setTextColor(colorTextMuted.r, colorTextMuted.g, colorTextMuted.b);

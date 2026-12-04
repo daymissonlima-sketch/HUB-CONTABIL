@@ -1,7 +1,7 @@
 import XLSX from 'xlsx-js-style';
 import { DebtItem, ClientInfo, DebtSimulationLink, DebtCustomGroup } from '../types_debits';
 import { NFeItemRow } from '../types';
-import { sortDebtsByCompetencia } from './debtParser';
+import { sortDebtsByCompetencia, sortCategoriesForReport } from './debtParser';
 
 import { ALL_COLUMNS, ColumnDefinition } from '../components/NfeGrid';
 import { isItemEligibleForSTAntecipado, loadStoredMvaRules, MvaRule } from './decreto29560Helper';
@@ -1005,9 +1005,11 @@ export function exportDebtsToExcel(
   });
 
   // 2. RENDER UNGROUPED CATEGORIES
-  const ungroupedCategories = Array.from(new Set(
-    debts.map(d => d.category).filter(c => !groupedCategoriesSet.has(c.toLowerCase()))
-  ));
+  const ungroupedCategories = sortCategoriesForReport(
+    Array.from(
+      new Set(debts.map(d => d.category).filter(c => !groupedCategoriesSet.has(c.toLowerCase())))
+    )
+  );
 
   ungroupedCategories.forEach((catName, idx) => {
     const catDebts = sortDebtsByCompetencia(

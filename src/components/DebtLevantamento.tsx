@@ -33,6 +33,7 @@ import {
   getAllLinkedSimulationsSync, 
   saveLinkedSimulation, 
   removeLinkedSimulation, 
+  clearAllLinkedSimulations,
   syncSimulationsFromIDB, 
   DEBT_SIMULATION_UPDATED_EVENT 
 } from '../services/InstallmentService';
@@ -40,6 +41,9 @@ import {
   parseSituationFiscalText, 
   formatCompetencia,
   sortDebtsByCompetencia,
+  normalizeDebtCategoryTitle,
+  sortCategoriesForReport,
+  sortDebtsForReport,
   SAMPLE_RECEITA_FEDERAL, 
   SAMPLE_SEFAZ, 
   SAMPLE_SEFIN 
@@ -455,6 +459,15 @@ export function DebtLevantamento() {
         const parsed: DebtCategory[] = JSON.parse(saved);
         // Migration: rename old title if matching default id or previous naming
         const updatedParsed = parsed.map(c => {
+          const normalizedTitle = normalizeDebtCategoryTitle(c.title).toUpperCase();
+          if (normalizedTitle !== c.title.trim().toUpperCase()) {
+            return {
+              ...c,
+              title: normalizedTitle,
+              origin: normalizedTitle === 'CSLL (PGFN)' ? 'FEDERAL' : c.origin,
+              scope: normalizedTitle === 'CSLL (PGFN)' ? 'DIVIDA_ATIVA' : c.scope,
+            };
+          }
           if (c.id === 'cat-icms-pge' && c.title.includes('PGE')) {
             return { ...c, title: 'ICMS DÍVIDA ATIVA' };
           }
@@ -480,13 +493,17 @@ export function DebtLevantamento() {
           c => !existingIds.has(c.id) && !existingTitles.has(c.title.trim().toUpperCase())
         );
 
-        const combined = [...updatedParsed, ...missingFromDefaults];
+        // Prioriza categorias oficiais (INITIAL_CATEGORIES) ao deduplicar por título normalizado
+        const combined = [...missingFromDefaults, ...updatedParsed];
         
-        // Ensure strictly unique IDs
+        // Ensure strictly unique IDs and unique normalized titles
         const uniqueMap = new Map<string, DebtCategory>();
+        const seenTitles = new Set<string>();
         combined.forEach(item => {
-          if (!uniqueMap.has(item.id)) {
+          const upperTitle = item.title.trim().toUpperCase();
+          if (!uniqueMap.has(item.id) && !seenTitles.has(upperTitle)) {
             uniqueMap.set(item.id, item);
+            seenTitles.add(upperTitle);
           }
         });
         const finalCategories = Array.from(uniqueMap.values());
@@ -509,10 +526,12 @@ export function DebtLevantamento() {
       try {
         const parsed: DebtItem[] = JSON.parse(saved);
         const migrated = parsed.map(d => {
-          if (d.category === 'PARCELAMENTOS SIMPLES NACIONAL') return { ...d, category: 'PARCELAMENTO SIMPLES NACIONAL' };
-          if (d.category === 'PARCELAMENTOS SIMPLES NACIONAL (PGFN)') return { ...d, category: 'PARCELAMENTO SIMPLES NACIONAL (PGFN)' };
-          if (d.category === 'PARCELAMENTOS PREVIDENCIÁRIOS') return { ...d, category: 'PARCELAMENTO PREVIDENCIÁRIO' };
-          if (d.category === 'PARCELAMENTOS PREVIDENCIÁRIOS (PGFN)') return { ...d, category: 'PARCELAMENTO PREVIDENCIÁRIO (PGFN)' };
+          const normalizedCat = normalizeDebtCategoryTitle(d.category).toUpperCase();
+          if (normalizedCat === 'PARCELAMENTOS SIMPLES NACIONAL') return { ...d, category: 'PARCELAMENTO SIMPLES NACIONAL' };
+          if (normalizedCat === 'PARCELAMENTOS SIMPLES NACIONAL (PGFN)') return { ...d, category: 'PARCELAMENTO SIMPLES NACIONAL (PGFN)' };
+          if (normalizedCat === 'PARCELAMENTOS PREVIDENCIÁRIOS') return { ...d, category: 'PARCELAMENTO PREVIDENCIÁRIO' };
+          if (normalizedCat === 'PARCELAMENTOS PREVIDENCIÁRIOS (PGFN)') return { ...d, category: 'PARCELAMENTO PREVIDENCIÁRIO (PGFN)' };
+          if (normalizedCat !== d.category) return { ...d, category: normalizedCat };
           return d;
         });
         localStorage.setItem('debt_items', JSON.stringify(migrated));
@@ -558,7 +577,11 @@ export function DebtLevantamento() {
     const saved = localStorage.getItem(`debt_custom_groups_${cleanCnpj}`);
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed: DebtCustomGroup[] = JSON.parse(saved);
+        return parsed.map(g => ({
+          ...g,
+          categories: Array.from(new Set((g.categories || []).map(c => normalizeDebtCategoryTitle(c).toUpperCase()))),
+        }));
       } catch (e) {
         console.error(e);
       }
@@ -571,7 +594,11 @@ export function DebtLevantamento() {
     const saved = localStorage.getItem(`debt_custom_groups_${cleanCnpj}`);
     if (saved) {
       try {
-        setCustomGroups(JSON.parse(saved));
+        const parsed: DebtCustomGroup[] = JSON.parse(saved);
+        setCustomGroups(parsed.map(g => ({
+          ...g,
+          categories: Array.from(new Set((g.categories || []).map(c => normalizeDebtCategoryTitle(c).toUpperCase()))),
+        })));
       } catch (e) {
         console.error(e);
       }
@@ -771,13 +798,27 @@ export function DebtLevantamento() {
   const getCategoryByTitle = (title: string): DebtCategory => {
     const found = categories.find(c => c.title.toLowerCase() === title.toLowerCase());
     if (found) return found;
+    const norm = (title || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const isDividaAtiva =
+      norm.includes('PGFN') ||
+      norm.includes('PGE') ||
+      norm.includes('PGM') ||
+      norm.includes('DIV.ATIVA') ||
+      norm.includes('DIV ATIVA') ||
+      norm.includes('DIVIDA ATIVA');
+    const origin: DebtCategory['origin'] =
+      norm.includes('ICMS') || norm.includes('FECOP') || norm.includes('PGE')
+        ? 'ESTADUAL'
+        : norm.includes('ISS') || norm.includes('PGM')
+          ? 'MUNICIPAL'
+          : 'FEDERAL';
     return {
       id: `fallback-${title}`,
       title: title,
-      categoryType: 'TRIBUTO',
-      origin: 'FEDERAL',
-      documentType: 'DARF',
-      scope: 'ADMINISTRATIVO'
+      categoryType: norm.includes('PARCELAMENTO') ? 'PARCELAMENTO' : norm.includes('MULTA') ? 'MULTAS' : 'TRIBUTO',
+      origin,
+      documentType: origin === 'ESTADUAL' ? 'DAE' : origin === 'MUNICIPAL' ? 'DAM' : 'DARF',
+      scope: isDividaAtiva ? 'DIVIDA_ATIVA' : 'ADMINISTRATIVO'
     };
   };
 
@@ -1005,8 +1046,15 @@ export function DebtLevantamento() {
 
   // Find the best category matching a title or code
   const findBestCategoryMatch = (rawName: string, code?: string) => {
-    const normRaw = (rawName || '').toLowerCase();
+    const canonicalName = normalizeDebtCategoryTitle(rawName || '');
+    const normRaw = canonicalName.toLowerCase();
+    const normNoAccent = canonicalName.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const normCode = (code || '').toLowerCase();
+    const isPgfn =
+      normNoAccent.includes('PGFN') ||
+      normNoAccent.includes('DIV.ATIVA') ||
+      normNoAccent.includes('DIV ATIVA') ||
+      normNoAccent.includes('DIVIDA ATIVA');
     
     // Try exact match with category code
     if (normCode) {
@@ -1024,7 +1072,27 @@ export function DebtLevantamento() {
     const foundByTitle = categories.find(c => c.title.toLowerCase() === normRaw);
     if (foundByTitle) return foundByTitle.title;
 
+    // PGFN / Dívida Ativa mappings
+    if (isPgfn) {
+      if (normNoAccent.includes('CSLL') || (normNoAccent.includes('CONTRIBUICAO') && normNoAccent.includes('SOCIAL'))) {
+        return 'CSLL (PGFN)';
+      }
+      if (normNoAccent.includes('IRPJ')) return 'IRPJ (PGFN)';
+      if (normNoAccent.includes('PIS')) return 'PIS (PGFN)';
+      if (normNoAccent.includes('COFINS')) return 'COFINS (PGFN)';
+      if (normNoAccent.includes('MULTA')) return 'MULTA FEDERAL INSCRITA EM DÍVIDA ATIVA';
+      if (normNoAccent.includes('PREVIDENCI') || normNoAccent.includes('INSS') || normNoAccent.includes('CP-SEGUR')) {
+        return 'PREVIDENCIÁRIO (PGFN)';
+      }
+      if (normNoAccent.includes('SIMPLES') || normNoAccent.includes('DAS')) {
+        return 'DAS SIMPLES NACIONAL (PGFN)';
+      }
+    }
+
     // SIEF / RFB common keywords matching
+    if (normNoAccent.includes('CSLL') || (normNoAccent.includes('CONTRIBUICAO') && normNoAccent.includes('SOCIAL'))) {
+      return 'CSLL';
+    }
     if (normRaw.includes('simples') || normRaw.includes('das') || normRaw.includes('pgdas')) {
       const found = categories.find(c => c.title.includes('SIMPLES NACIONAL') || c.title.includes('DAS'));
       if (found) return found.title;
@@ -1044,11 +1112,11 @@ export function DebtLevantamento() {
       if (found) return found.title;
     }
     
-    // If nothing matched, look for similar prefix or return first category as fallback or keep raw text
+    // If nothing matched, look for similar prefix or return normalized uppercase text
     const matched = categories.find(c => normRaw.includes(c.title.toLowerCase()) || c.title.toLowerCase().includes(normRaw));
     if (matched) return matched.title;
 
-    return rawName.toUpperCase(); // Fallback to raw uppercase text
+    return canonicalName.toUpperCase();
   };
 
   // Process pasted Situação Fiscal Text with optional Gemini assist
@@ -1542,25 +1610,11 @@ export function DebtLevantamento() {
 
   // Export dynamically to PDF
   const handlePdfExport = () => {
-    const getCategorySortOrder = (categoryTitle: string): number => {
-      const cat = getCategoryByTitle(categoryTitle);
-      const organ = getAdministrationOrgan(cat.origin, cat.scope);
-      const scoring: Record<string, number> = {
-        'RFB': 1,
-        'PGFN': 2,
-        'SEFAZ': 3,
-        'PGE': 4,
-        'SEFIN': 5,
-        'PGM': 6
-      };
-      return scoring[organ] || 99;
-    };
-
-    const sortedCategoryTitles = [...categories]
-      .map(c => c.title)
-      .sort((a, b) => getCategorySortOrder(a) - getCategorySortOrder(b));
-
-    const sortedDebts = sortDebtsByCompetencia<DebtItem>(debts).sort((a, b) => getCategorySortOrder(a.category) - getCategorySortOrder(b.category));
+    const sortedCategoryTitles = sortCategoriesForReport(
+      categories.map(c => c.title),
+      categories
+    );
+    const sortedDebts = sortDebtsForReport<DebtItem>(debts, categories);
 
     exportDebtsToPDF(clientInfo, sortedDebts, sortedCategoryTitles, linkedSimulations, customGroups);
   };
@@ -1633,20 +1687,7 @@ export function DebtLevantamento() {
           {/* Exportar Excel */}
           <button
             onClick={() => {
-              const getCategorySortOrder = (categoryTitle: string): number => {
-                const cat = getCategoryByTitle(categoryTitle);
-                const organ = getAdministrationOrgan(cat.origin, cat.scope);
-                const scoring: Record<string, number> = {
-                  'RFB': 1,
-                  'PGFN': 2,
-                  'SEFAZ': 3,
-                  'PGE': 4,
-                  'SEFIN': 5,
-                  'PGM': 6
-                };
-                return scoring[organ] || 99;
-              };
-              const sortedDebts = sortDebtsByCompetencia<DebtItem>(debts).sort((a, b) => getCategorySortOrder(a.category) - getCategorySortOrder(b.category));
+              const sortedDebts = sortDebtsForReport<DebtItem>(debts, categories);
               exportDebtsToExcel(clientInfo, sortedDebts, linkedSimulations, customGroups);
             }}
             disabled={debts.length === 0}
@@ -1659,14 +1700,34 @@ export function DebtLevantamento() {
 
           {/* Limpar Dados Button */}
           <button
+            type="button"
             onClick={() => {
               showConfirm(
                 'Limpar Levantamento',
                 'Deseja realmente limpar todos os débitos e os dados do contribuinte para iniciar um novo levantamento? Esta ação não pode ser desfeita.',
                 () => {
+                  const cleanCnpj = clientInfo.cnpj.replace(/\D/g, '') || 'default';
+                  localStorage.removeItem(`debt_custom_groups_${cleanCnpj}`);
+                  localStorage.removeItem('debt_custom_groups_default');
+                  localStorage.setItem('debt_items', '[]');
+                  localStorage.setItem('debt_client_info', JSON.stringify({ cnpj: '', name: '' }));
+
                   setDebts([]);
                   setClientInfo({ cnpj: '', name: '' });
                   setOriginFilter('TODOS');
+                  setCustomGroups([]);
+                  setLinkedSimulations({});
+                  setTempParsedDebts([]);
+                  setTempClientInfo({ cnpj: '', name: '' });
+                  setPasteText('');
+                  setSelectedCategory(null);
+                  setIsPreviewingImport(false);
+                  setEditingDebtId(null);
+                  setIsAddingDebt(false);
+                  setCompanySearchQuery('');
+                  setCategorySearchQuery('');
+                  void clearAllLinkedSimulations(clientInfo.cnpj);
+
                   showTempNotification('Todos os dados foram limpos. Inicie um novo levantamento!');
                 }
               );
@@ -1710,13 +1771,17 @@ export function DebtLevantamento() {
                 </label>
                 <select
                   className="w-full px-3 py-1.5 bg-slate-50 border border-slate-250 rounded-lg text-xs text-slate-800 font-sans font-semibold focus:outline-none focus:border-[#e4b35e] transition-all cursor-pointer"
+                  value={registeredCompanies.find(c => c.cnpj === clientInfo.cnpj)?.id || ''}
                   onChange={(e) => {
+                    if (!e.target.value) {
+                      setClientInfo({ name: '', cnpj: '' });
+                      return;
+                    }
                     const selected = registeredCompanies.find(c => c.id === e.target.value);
                     if (selected) {
                       setClientInfo({ name: selected.razaoSocial, cnpj: selected.cnpj });
                     }
                   }}
-                  defaultValue=""
                 >
                   <option value="">-- Selecione uma empresa para preencher automaticamente --</option>
                   {registeredCompanies.map(c => (
@@ -2285,8 +2350,9 @@ export function DebtLevantamento() {
                     />
                     {categorySearchQuery && (
                       <button
+                        type="button"
                         onClick={() => setCategorySearchQuery('')}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
                       >
                         Limpar
                       </button>
@@ -3206,10 +3272,11 @@ export function DebtLevantamento() {
                   <button
                     type="button"
                     onClick={() => {
+                      const onConfirm = modalState.onConfirm;
                       setModalState(prev => ({ ...prev, isOpen: false }));
-                      if (modalState.onConfirm) modalState.onConfirm();
+                      if (onConfirm) onConfirm();
                     }}
-                    className="px-4 py-2 bg-[#04243b] text-[#e4b35e] hover:bg-red-650 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm"
+                    className="px-4 py-2 bg-[#04243b] text-[#e4b35e] hover:bg-red-600 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm"
                   >
                     Sim, Confirmar
                   </button>
